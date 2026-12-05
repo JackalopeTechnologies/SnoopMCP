@@ -69,6 +69,21 @@
           DestinationFiles="@(SnoopInjectorArtifact->'$(InjectorStageDir)%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
 
+    <!--
+      A non-empty folder is not enough: on 2026-12-05 an installed injector folder held the x64
+      launcher's .config but not the launcher itself, and attach failed only at run time. Name every
+      file InjectorService needs on x64 so a build missing any of them fails here instead.
+      SnoopMCP.Installer\build-installer.ps1 checks the same list in the installer stage.
+    -->
+    <ItemGroup>
+      <RequiredInjectorFile Include="$(InjectorStageDir)Snoop.InjectorLauncher.x64.exe" />
+      <RequiredInjectorFile Include="$(InjectorStageDir)Snoop.InjectorLauncher.x64.exe.config" />
+      <RequiredInjectorFile Include="$(InjectorStageDir)Snoop.GenericInjector.x64.dll" />
+      <RequiredInjectorFile Include="$(InjectorStageDir)CommandLine.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(RequiredInjectorFile.Identity)')"
+           Text="SnoopMCP.Injection: required injector file %(RequiredInjectorFile.Identity) was not staged. Check the Snoop build output in $(SnoopBinDir) and whether antivirus removed it." />
+
     <Message Importance="high" Text="SnoopMCP.Injection: staged @(SnoopInjectorArtifact->Count()) injector files to $(InjectorStageDir)" />
   </Target>
 
