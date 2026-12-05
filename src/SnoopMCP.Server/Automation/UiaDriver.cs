@@ -313,7 +313,26 @@ public sealed class UiaDriver : IUiaDriver
             element.Cached.ControlType?.ProgrammaticName ?? string.Empty,
             element.Cached.HelpText ?? string.Empty,
             bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            BuildPatterns(element));
+            BuildPatterns(element),
+            ReadToggleState(element));
+    }
+
+    /// <summary>
+    /// Reads the cached on/off state of a Toggle-capable element, or null when the element has no Toggle
+    /// pattern. The availability flag is checked first because an element without the pattern reports
+    /// the property's default (<see cref="ToggleState.Off"/>), which would claim a state it does not have.
+    /// </summary>
+    private static string? ReadToggleState(AutomationElement element)
+    {
+        string? state = null;
+        bool toggleable = (bool)element.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty);
+        if (toggleable
+            && element.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, ignoreDefaultValue: true)
+                is ToggleState cached)
+        {
+            state = cached.ToString();
+        }
+        return state;
     }
 
     /// <summary>
@@ -362,6 +381,7 @@ public sealed class UiaDriver : IUiaDriver
         request.Add(AutomationElement.IsSelectionItemPatternAvailableProperty);
         request.Add(AutomationElement.IsExpandCollapsePatternAvailableProperty);
         request.Add(AutomationElement.IsValuePatternAvailableProperty);
+        request.Add(TogglePattern.ToggleStateProperty);
         return request;
     }
 

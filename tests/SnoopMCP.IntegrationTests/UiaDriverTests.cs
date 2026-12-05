@@ -25,6 +25,7 @@ public sealed class UiaDriverTests : IDisposable
     private const string AutomationIdRunProbe = "RunProbe";
     private const string AutomationIdDisabledProbe = "DisabledProbe";
     private const string AutomationIdProbeStatus = "ProbeStatus";
+    private const string AutomationIdToggleProbe = "ToggleProbe";
     private const string ProbeSetValue = "hello-uia";
     private const string ProbeStatusDone = "done";
     private const int ProbeStatusPollWindowMs = 2000;
@@ -75,6 +76,27 @@ public sealed class UiaDriverTests : IDisposable
             mApp.Id, "automationId", "ProbeText", TestContext.Current.CancellationToken);
 
         Assert.True(found.Count >= 1);
+    }
+
+    /// <summary>
+    /// The sample's ToggleProbe starts checked, so "On" can only come from the live state, never from
+    /// UIA's Off default; a non-toggle element must carry no state.
+    /// </summary>
+    [Fact]
+    public async Task Find_ToggleElement_ReportsItsLiveToggleState()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var driver = new UiaDriver(new ElementHandleCache());
+
+        IReadOnlyList<UiaElementInfo> toggles =
+            await driver.FindAsync(mApp.Id, LocatorByAutomationId, AutomationIdToggleProbe, ct);
+        IReadOnlyList<UiaElementInfo> buttons =
+            await driver.FindAsync(mApp.Id, LocatorByAutomationId, AutomationIdRunProbe, ct);
+
+        UiaElementInfo toggle = Assert.Single(toggles);
+        Assert.Contains("Toggle", toggle.Patterns);
+        Assert.Equal(nameof(ToggleState.On), toggle.ToggleState);
+        Assert.Null(Assert.Single(buttons).ToggleState);
     }
 
     [Fact]
