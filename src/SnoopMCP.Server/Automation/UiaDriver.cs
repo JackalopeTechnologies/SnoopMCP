@@ -199,7 +199,7 @@ public sealed class UiaDriver : IUiaDriver
     private List<UiaElementInfo> GetTreeCore(int pid, UiaElementRef? fromElement, int depth)
     {
         var results = new List<UiaElementInfo>();
-        using (BuildDiscoveryCacheRequest().Activate())
+        using (BuildDiscoveryCacheRequest(Automation.ControlViewCondition).Activate())
         {
             AutomationElement root = ResolveRoot(pid, fromElement);
             Walk(pid, root, depth, results);
@@ -207,17 +207,28 @@ public sealed class UiaDriver : IUiaDriver
         return results;
     }
 
-    /// <summary>The <see cref="FindAsync"/> work body, run under <see cref="RunUia{T}"/> off the caller's thread.</summary>
+    /// <summary>
+    /// The <see cref="FindAsync"/> work body, run under <see cref="RunUia{T}"/> off the caller's thread.
+    /// The window is found in the control view, but the search below it runs in the RAW view: WPF marks
+    /// text inside a control template as not a control element, so the control view hides it. PASS's
+    /// plot title "Force vs Absolute Velocity" (2026-12-05) is such text — visible on screen, present in
+    /// the raw view, and unfindable before this. A search should find what is there; the raw view is a
+    /// superset of the control view, so nothing previously found is lost.
+    /// </summary>
     private List<UiaElementInfo> FindCore(int pid, string by, string value, Condition condition)
     {
         var results = new List<UiaElementInfo>();
-        using (BuildDiscoveryCacheRequest().Activate())
+        using (BuildDiscoveryCacheRequest(Automation.ControlViewCondition).Activate())
         {
             AutomationElement window = FindWindow(pid);
-            AutomationElementCollection found = window.FindAll(TreeScope.Descendants | TreeScope.Element, condition);
-            foreach (AutomationElement element in found)
+            using (BuildDiscoveryCacheRequest(Automation.RawViewCondition).Activate())
             {
-                results.Add(Project(pid, element, by, value));
+                AutomationElementCollection found =
+                    window.FindAll(TreeScope.Descendants | TreeScope.Element, condition);
+                foreach (AutomationElement element in found)
+                {
+                    results.Add(Project(pid, element, by, value));
+                }
             }
         }
         return results;
@@ -377,9 +388,12 @@ public sealed class UiaDriver : IUiaDriver
     }
 
     /// <summary>The property/pattern-availability set discovery caches in one cross-process batch (C10).</summary>
-    private static CacheRequest BuildDiscoveryCacheRequest()
+    /// <param name="treeFilter">
+    /// Which view searches and walks see while the request is active: the control view or the raw view.
+    /// </param>
+    private static CacheRequest BuildDiscoveryCacheRequest(Condition treeFilter)
     {
-        var request = new CacheRequest();
+        var request = new CacheRequest { TreeFilter = treeFilter };
         request.Add(AutomationElement.AutomationIdProperty);
         request.Add(AutomationElement.NameProperty);
         request.Add(AutomationElement.ControlTypeProperty);
