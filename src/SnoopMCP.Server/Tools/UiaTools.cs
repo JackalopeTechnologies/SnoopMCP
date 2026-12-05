@@ -85,7 +85,7 @@ public sealed class UiaTools
     /// <param name="cancellationToken">A token to observe while searching.</param>
     /// <returns>The matching elements.</returns>
     [McpServerTool(ReadOnly = true, Destructive = false), Description(
-        "Find UIA elements under a WPF process by locator (automationId|name|helpText|controlType). Read-only.")]
+        "Find UIA elements under a WPF process by locator (automationId|name|helpText|controlType). Searches the raw UIA view, so text inside control templates is found too; toggleable elements report toggleState. Read-only.")]
     public async Task<JsonElement> FindUiaElement(int pid, string by, string value, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(by);
@@ -143,7 +143,7 @@ public sealed class UiaTools
     /// <param name="timeoutMs">The maximum time to wait, in milliseconds.</param>
     /// <param name="cancellationToken">A token to observe while polling.</param>
     /// <returns>The matching element.</returns>
-    [McpServerTool(ReadOnly = true, Destructive = false), Description("Poll until a UIA element matches the locator or the timeout elapses. Read-only.")]
+    [McpServerTool(ReadOnly = true, Destructive = false), Description("Poll until a UIA element matches the locator or the timeout elapses. Keeps polling while the target is still starting (no window yet, slow responses); fails early only if the process exits. Read-only.")]
     public async Task<JsonElement> WaitForUia(
         int pid, string by, string value, int timeoutMs, CancellationToken cancellationToken)
     {

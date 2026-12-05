@@ -77,4 +77,42 @@ public sealed class UiaElementInfoBoundsTests
         Assert.Equal(80, info.Width);
         Assert.Equal(24, info.Height);
     }
+
+    /// <summary>
+    /// An on/off menu item must report whether it is on (PASS 2026-12-05: "Dots at the samples" listed
+    /// Toggle but not its state), and an element without Toggle must carry no state key at all.
+    /// </summary>
+    [Fact]
+    public void Create_ToggleState_IsSerializedOnlyWhenPresent()
+    {
+        UiaElementInfo toggled = UiaElementInfo.Create(
+            new UiaElementRef(1234, "1234:9"),
+            automationId: "center.plot/legend-row-sample-dots",
+            name: "Dots at the samples",
+            controlType: "ControlType.MenuItem",
+            helpText: string.Empty,
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            patterns: ["Invoke", "Toggle"],
+            toggleState: "On");
+        UiaElementInfo plain = UiaElementInfo.Create(
+            new UiaElementRef(1234, "1234:10"),
+            automationId: "SaveButton",
+            name: "Save",
+            controlType: "ControlType.Button",
+            helpText: string.Empty,
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            patterns: ["Invoke"]);
+
+        string toggledJson = JsonSerializer.Serialize(toggled, WireSerializer.JsonOptions);
+        string plainJson = JsonSerializer.Serialize(plain, WireSerializer.JsonOptions);
+
+        Assert.Contains("\"toggleState\":\"On\"", toggledJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("toggleState", plainJson, StringComparison.Ordinal);
+    }
 }

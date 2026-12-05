@@ -16,6 +16,11 @@ namespace SnoopMCP.Host.Automation;
 /// <param name="Width">The bounding rectangle's width, or null when the element is offscreen.</param>
 /// <param name="Height">The bounding rectangle's height, or null when the element is offscreen.</param>
 /// <param name="Patterns">The action/value patterns the element supports.</param>
+/// <param name="ToggleState">
+/// The element's on/off state (<c>On</c>, <c>Off</c> or <c>Indeterminate</c>) when it supports the Toggle
+/// pattern; otherwise null. Without it a caller can see that a menu item or check box CAN be toggled but
+/// not whether it is on, and would have to toggle it blind.
+/// </param>
 /// <remarks>
 /// The bounds are nullable because UI Automation reports <c>Rect.Empty</c> — <c>±Infinity</c> in every
 /// field — for an element with no on-screen rectangle, and <c>System.Text.Json</c> cannot write
@@ -33,7 +38,8 @@ public sealed record UiaElementInfo(
     double? Y,
     double? Width,
     double? Height,
-    IReadOnlyList<string> Patterns)
+    IReadOnlyList<string> Patterns,
+    string? ToggleState)
 {
     /// <summary>
     /// Creates an instance from raw UIA bounds, mapping any non-finite coordinate to null so an
@@ -49,6 +55,7 @@ public sealed record UiaElementInfo(
     /// <param name="width">The raw bounding-rectangle width, possibly non-finite.</param>
     /// <param name="height">The raw bounding-rectangle height, possibly non-finite.</param>
     /// <param name="patterns">The action/value patterns the element supports.</param>
+    /// <param name="toggleState">The on/off state when the element supports Toggle; otherwise null.</param>
     /// <returns>An instance whose bounds are finite values or null.</returns>
     public static UiaElementInfo Create(
         UiaElementRef reference,
@@ -60,7 +67,8 @@ public sealed record UiaElementInfo(
         double y,
         double width,
         double height,
-        IReadOnlyList<string> patterns)
+        IReadOnlyList<string> patterns,
+        string? toggleState = null)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(automationId);
@@ -79,7 +87,8 @@ public sealed record UiaElementInfo(
             Finite(y),
             Finite(width),
             Finite(height),
-            patterns);
+            patterns,
+            toggleState);
     }
 
     /// <summary>Maps a non-finite coordinate — UIA's offscreen <c>Rect.Empty</c> — to null.</summary>

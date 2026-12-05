@@ -20,6 +20,9 @@ public sealed class InjectorService : IInjectorService
     private const string PayloadMethodName = "Inject";
     private const int AccessDeniedExitCode = 5;
 
+    private const string MessageLauncherMissingRemedy =
+        "Antivirus most likely quarantined it (Windows Security > Virus & threat protection > Protection history). Restore it by repairing or reinstalling SnoopMCP; until then attach cannot work. In a development build, rebuild SnoopMCP.Injection.";
+
     private const string ArgTargetPid = "--targetPID";
     private const string ArgAssembly = "--assembly";
     private const string ArgClassName = "--className";
@@ -107,9 +110,13 @@ public sealed class InjectorService : IInjectorService
         bool exists = File.Exists(candidate);
         if (!exists)
         {
+            // The installer and the build both refuse to ship without this file, so a missing launcher
+            // in an installed copy almost always means something removed it afterwards. On 2026-12-03
+            // Windows Defender quarantined it as Behavior:Win32/DefenseEvasion.A!ml two seconds after
+            // a successful attach, because injecting into another process is what the launcher does.
             throw new SnoopMcpException(
                 ErrorCode.AttachFailed,
-                $"Injector launcher not found at {candidate}. Was SnoopMCP.Injection built and staged (Task 30)?");
+                $"Injector launcher is missing: {candidate}. {MessageLauncherMissingRemedy}");
         }
         return candidate;
     }

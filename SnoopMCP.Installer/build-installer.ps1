@@ -44,6 +44,22 @@ Copy-Item (Join-Path $hostBin "payload")  (Join-Path $stage "payload")  -Recurse
 if (-not (Get-ChildItem (Join-Path $stage "injector") -File -Recurse -ErrorAction SilentlyContinue)) { throw "Staged injector folder is empty." }
 if (-not (Get-ChildItem (Join-Path $stage "payload")  -File -Recurse -ErrorAction SilentlyContinue)) { throw "Staged payload folder is empty." }
 
+# A non-empty folder is not enough: an injector folder holding the x64 launcher's .config but not the
+# launcher itself produced an MSI that installed fine and failed only at attach. Same list as
+# RequiredInjectorFile in src/SnoopMCP.Injection/SnoopMCP.Injection.csproj.
+$requiredInjectorFiles = @(
+    'Snoop.InjectorLauncher.x64.exe',
+    'Snoop.InjectorLauncher.x64.exe.config',
+    'Snoop.GenericInjector.x64.dll',
+    'CommandLine.dll'
+)
+foreach ($name in $requiredInjectorFiles) {
+    $path = Join-Path (Join-Path $stage "injector") $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Staged injector folder is missing $name. Check the Snoop build output and whether antivirus removed it."
+    }
+}
+
 # Publish the CLI alongside the host. Safe in one dir: the host (net10.0-windows) and CLI
 # (net10.0) have disjoint app-dependency graphs, so no shared app DLL collides.
 dotnet publish $cliProj -c $Configuration -p:Version=$Version -m:2 -nodeReuse:false -o $stage

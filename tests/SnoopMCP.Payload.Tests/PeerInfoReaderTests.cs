@@ -54,6 +54,22 @@ public sealed class PeerInfoReaderTests
         GetAutomationPeerInfoResponse info = reader.Read(button);
 
         Assert.Contains("Invoke", info.Patterns);
+        Assert.Null(info.ToggleState);
+    }
+
+    /// <summary>
+    /// Listing Toggle is not enough to read a checkable menu item (PASS 2026-12-05); the state must
+    /// come back too, and it must be the live one, not the Off default.
+    /// </summary>
+    [WpfFact]
+    public void Read_CheckedCheckBox_ReportsToggleStateOn()
+    {
+        var checkBox = new CheckBox { IsChecked = true };
+        var reader = new PeerInfoReader();
+
+        GetAutomationPeerInfoResponse info = reader.Read(checkBox);
+
+        Assert.Equal("On", info.ToggleState);
     }
 
     /// <summary>A TextBlock has a peer, but no action pattern — an empty list, not a failure.</summary>

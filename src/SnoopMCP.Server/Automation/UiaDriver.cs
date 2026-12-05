@@ -76,27 +76,13 @@ public sealed class UiaDriver : IUiaDriver
         {
             throw new SnoopMcpException(ErrorCode.InvalidArgument, "timeoutMs must be >= 0.");
         }
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMilliseconds(timeoutMs);
-        UiaElementInfo? hit = null;
-        while (hit is null)
-        {
-            IReadOnlyList<UiaElementInfo> hits = await FindAsync(pid, by, value, ct).ConfigureAwait(false);
-            if (hits.Count > 0)
-            {
-                hit = hits[0];
-            }
-            if (hit is null && DateTimeOffset.UtcNow >= deadline)
-            {
-                throw new SnoopMcpException(
-                    ErrorCode.TargetUnresponsive,
-                    $"No element matched {by}='{value}' within {timeoutMs}ms.");
-            }
-            if (hit is null)
-            {
-                await Task.Delay(WaitPollMs, ct).ConfigureAwait(false);
-            }
-        }
-        return hit;
+        return await UiaWaiter.WaitAsync(
+            token => FindAsync(pid, by, value, token),
+            () => ProcessLiveness.IsRunning(pid),
+            $"{by}='{value}'",
+            timeoutMs,
+            WaitPollMs,
+            ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -190,7 +176,7 @@ public sealed class UiaDriver : IUiaDriver
     private List<UiaElementInfo> GetTreeCore(int pid, UiaElementRef? fromElement, int depth)
     {
         var results = new List<UiaElementInfo>();
-        using (BuildDiscoveryCacheRequest().Activate())
+        using (BuildDiscoveryCacheRequest(Automation.ControlViewCondition).Activate())
         {
             AutomationElement root = ResolveRoot(pid, fromElement);
             Walk(pid, root, depth, results);
@@ -198,17 +184,28 @@ public sealed class UiaDriver : IUiaDriver
         return results;
     }
 
-    /// <summary>The <see cref="FindAsync"/> work body, run under <see cref="RunUia{T}"/> off the caller's thread.</summary>
+    /// <summary>
+    /// The <see cref="FindAsync"/> work body, run under <see cref="RunUia{T}"/> off the caller's thread.
+    /// The window is found in the control view, but the search below it runs in the RAW view: WPF marks
+    /// text inside a control template as not a control element, so the control view hides it. PASS's
+    /// plot title "Force vs Absolute Velocity" (2026-12-05) is such text — visible on screen, present in
+    /// the raw view, and unfindable before this. A search should find what is there; the raw view is a
+    /// superset of the control view, so nothing previously found is lost.
+    /// </summary>
     private List<UiaElementInfo> FindCore(int pid, string by, string value, Condition condition)
     {
         var results = new List<UiaElementInfo>();
-        using (BuildDiscoveryCacheRequest().Activate())
+        using (BuildDiscoveryCacheRequest(Automation.ControlViewCondition).Activate())
         {
             AutomationElement window = FindWindow(pid);
-            AutomationElementCollection found = window.FindAll(TreeScope.Descendants | TreeScope.Element, condition);
-            foreach (AutomationElement element in found)
+            using (BuildDiscoveryCacheRequest(Automation.RawViewCondition).Activate())
             {
-                results.Add(Project(pid, element, by, value));
+                AutomationElementCollection found =
+                    window.FindAll(TreeScope.Descendants | TreeScope.Element, condition);
+                foreach (AutomationElement element in found)
+                {
+                    results.Add(Project(pid, element, by, value));
+                }
             }
         }
         return results;
@@ -313,7 +310,26 @@ public sealed class UiaDriver : IUiaDriver
             element.Cached.ControlType?.ProgrammaticName ?? string.Empty,
             element.Cached.HelpText ?? string.Empty,
             bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            BuildPatterns(element));
+            BuildPatterns(element),
+            ReadToggleState(element));
+    }
+
+    /// <summary>
+    /// Reads the cached on/off state of a Toggle-capable element, or null when the element has no Toggle
+    /// pattern. The availability flag is checked first because an element without the pattern reports
+    /// the property's default (<see cref="ToggleState.Off"/>), which would claim a state it does not have.
+    /// </summary>
+    private static string? ReadToggleState(AutomationElement element)
+    {
+        string? state = null;
+        bool toggleable = (bool)element.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty);
+        if (toggleable
+            && element.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, ignoreDefaultValue: true)
+                is ToggleState cached)
+        {
+            state = cached.ToString();
+        }
+        return state;
     }
 
     /// <summary>
@@ -349,9 +365,12 @@ public sealed class UiaDriver : IUiaDriver
     }
 
     /// <summary>The property/pattern-availability set discovery caches in one cross-process batch (C10).</summary>
-    private static CacheRequest BuildDiscoveryCacheRequest()
+    /// <param name="treeFilter">
+    /// Which view searches and walks see while the request is active: the control view or the raw view.
+    /// </param>
+    private static CacheRequest BuildDiscoveryCacheRequest(Condition treeFilter)
     {
-        var request = new CacheRequest();
+        var request = new CacheRequest { TreeFilter = treeFilter };
         request.Add(AutomationElement.AutomationIdProperty);
         request.Add(AutomationElement.NameProperty);
         request.Add(AutomationElement.ControlTypeProperty);
@@ -362,6 +381,7 @@ public sealed class UiaDriver : IUiaDriver
         request.Add(AutomationElement.IsSelectionItemPatternAvailableProperty);
         request.Add(AutomationElement.IsExpandCollapsePatternAvailableProperty);
         request.Add(AutomationElement.IsValuePatternAvailableProperty);
+        request.Add(TogglePattern.ToggleStateProperty);
         return request;
     }
 

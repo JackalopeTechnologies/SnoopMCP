@@ -158,6 +158,14 @@
                        VerticalAlignment="Center"
                        AutomationProperties.AutomationId="ProbeStatus"
                        Text="{Binding ProbeStatus}" />
+            <!-- Starts checked so a UIA read can prove the reported toggle state is the live one, not
+                 the Off default. tests/SnoopMCP.IntegrationTests/UiaDriverTests.cs reads it. -->
+            <CheckBox x:Name="ToggleProbeCheckBox"
+                      Content="Toggle Probe"
+                      IsChecked="True"
+                      Margin="16,0,0,0"
+                      VerticalAlignment="Center"
+                      AutomationProperties.AutomationId="ToggleProbe" />
         </StackPanel>
 
         <!--
