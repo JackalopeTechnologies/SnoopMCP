@@ -86,8 +86,10 @@ public sealed class McpTools
         {
             string pipeName = SessionManager.AllocatePipeName();
             ProcessProbeResult probe = await mInjector.ProbeAsync(pid, cancellationToken).ConfigureAwait(false);
+            // Before injecting: a refused attach must not leave a payload in the new target.
+            await mSession.PrepareToAttachAsync(cancellationToken).ConfigureAwait(false);
             await mInjector.InjectAsync(pid, pipeName, cancellationToken).ConfigureAwait(false);
-            await mSession.OpenAsync(pipeName, cancellationToken).ConfigureAwait(false);
+            await mSession.OpenAsync(pipeName, pid, cancellationToken).ConfigureAwait(false);
 
             // Seed the payload's element registry with the live visual roots and hand them back, so a
             // freshly attached caller has valid root element ids immediately - element ids are
