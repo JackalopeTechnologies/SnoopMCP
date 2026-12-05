@@ -111,13 +111,22 @@ Build the legend row menu in a `ContextMenuOpening` handler on the grid instead 
 today. When opened by the keyboard, use the selected row (`ContextMenuEventArgs.CursorLeft` is -1).
 That fixes keyboard access in PASS, and the SnoopMCP tool above would then open the menu too.
 
-## 3. Plot area hidden from accessibility search (still to confirm live)
+## 3. Plot area hidden from accessibility search (confirmed live, 2026-12-05 08:21-08:30)
 
-`find_uia_element` found neither `center.plot/type-selector` nor the plot title text. Both are in
-`ShellPlot`'s own template (Themes/Generic.xaml, from line 1196). `ShellPlot` is a plain `Control`
-with no custom accessibility peer, so by itself it should not hide them. Between the main window and
-`ShellPlot` (MainWindow.xaml, lines 577-636) sit two Actipro `ToggleTransitionPresenter`s, Actipro's
-`LinkedPlotDockSite` and `Workspace`, PASS's `LiveTimePlotView`, and `PlotHost`. Each is a
-suspect. The cause is unconfirmed until PASS is running: walk up from the type selector with
-`find_elements` and `get_automation_peer_info`. The first ancestor whose children are missing from
-`get_uia_tree` is the control that hides the rest. Then write down what that control needs.
+Checked against a running PASS (pid 120552) with SnoopMCP attached and with Windows' own UI
+Automation library. Nothing above the plot hides it: the Scale settings button, in the same title
+bar, is found normally. The two misses have two different causes.
+
+- **The plot type selector is a `Border`** (`PART_PlotTypeSelector`, Themes/Generic.xaml line 1386).
+  A WPF Border has no accessibility representation, so its AutomationId reaches no accessibility
+  tool, in any view. **PASS change needed (for Doug):** put the AutomationId, and an accessible
+  name, on an element that has one. For example, make the selector a `Button` or `ToggleButton`
+  styled like today's Border. That also lets keyboard and screen-reader users open it, which they
+  cannot today.
+- **The plot title text is visible only in the raw view.** It is a `TextBlock` inside the template,
+  and WPF reports such text as "not a control", so UI Automation's control view, the view SnoopMCP
+  searched, leaves it out. The raw view has it (`ControlType.Text`). **Fixed in SnoopMCP on this
+  branch:** `find_uia_element` now searches the raw view. Nothing needed in PASS.
+
+Also seen once and not reproduced: one `find_uia_element` call failed with "No top-level window"
+while PASS was running and responsive. The next calls found the window. Cause unknown.
