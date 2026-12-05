@@ -10,10 +10,16 @@ on:
 
 permissions:
   contents: write
+  # Lets the job ask GitHub for a short-lived sign-in token that Azure trusts for this repository's
+  # release environment only. No signing secret is stored anywhere. See docs/code-signing.md.
+  id-token: write
 
 jobs:
   build-release:
     runs-on: windows-latest
+    # The release environment holds the signing settings and requires Doug's approval before the job
+    # runs, so no one else can get Jackalope's signature on a build.
+    environment: release
 
     steps:
       - name: Checkout (with submodules + LFS)
@@ -29,10 +35,12 @@ jobs:
           # LFS pointer files instead of the real binaries.
           lfs: true
 
-      - name: Set up .NET 10 SDK
+      - name: Set up .NET 10 SDK (and .NET 8, which the signing plug-in runs on)
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Install WiX toolset and extensions
         shell: pwsh
@@ -49,6 +57,48 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Release version: $v"
 
+      - name: Sign in to Azure for code signing
+        if: vars.ARTIFACT_SIGNING_ENDPOINT != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install code signing tools
+        if: vars.ARTIFACT_SIGNING_ENDPOINT != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'signing'
+          # Pinned versions: SignTool from the Windows SDK build tools, and the Artifact Signing plug-in.
+          nuget install Microsoft.Windows.SDK.BuildTools -Version 10.0.28000.3231 -x -OutputDirectory $tools
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows SDK build tools.' }
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -x -OutputDirectory $tools
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Artifact Signing plug-in.' }
+          $signTool = @(Get-ChildItem (Join-Path $tools 'Microsoft.Windows.SDK.BuildTools' 'bin') -Recurse -Filter signtool.exe |
+              Where-Object { $_.Directory.Name -eq 'x64' })
+          $dlib = @(Get-ChildItem (Join-Path $tools 'Microsoft.ArtifactSigning.Client') -Recurse -Filter Azure.CodeSigning.Dlib.dll |
+              Where-Object { $_.Directory.Name -eq 'x64' })
+          if ($signTool.Count -ne 1) { throw "Expected one x64 signtool.exe, found $($signTool.Count)." }
+          if ($dlib.Count -ne 1) { throw "Expected one x64 Azure.CodeSigning.Dlib.dll, found $($dlib.Count)." }
+          # Sign in only through the Azure CLI session from the previous step; skip the other methods.
+          $metadata = [ordered]@{
+            Endpoint               = '${{ vars.ARTIFACT_SIGNING_ENDPOINT }}'
+            CodeSigningAccountName = '${{ vars.ARTIFACT_SIGNING_ACCOUNT }}'
+            CertificateProfileName = '${{ vars.ARTIFACT_SIGNING_PROFILE }}'
+            CorrelationId          = 'SnoopMCP ${{ github.ref_name }} run ${{ github.run_id }}'
+            ExcludeCredentials     = @(
+              'EnvironmentCredential', 'WorkloadIdentityCredential', 'ManagedIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+              'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          }
+          $metadataPath = Join-Path $tools 'metadata.json'
+          $metadata | ConvertTo-Json | Set-Content -LiteralPath $metadataPath -Encoding utf8
+          "SIGNING_METADATA=$metadataPath" | Out-File $env:GITHUB_ENV -Append
+          "SIGNTOOL_PATH=$($signTool[0].FullName)" | Out-File $env:GITHUB_ENV -Append
+          "SIGNING_DLIB_PATH=$($dlib[0].FullName)" | Out-File $env:GITHUB_ENV -Append
+
       - name: Build installer (MSI)
         shell: pwsh
         # DisableGitVersionTask: the vendored snoopwpf Snoop.InjectorLauncher pulls GitVersion.MsBuild,
@@ -56,7 +106,19 @@ jobs:
         # launcher's version; disable the task (env var so it reaches the nested arch builds too).
         env:
           DisableGitVersionTask: 'true'
-        run: ./SnoopMCP.Installer/build-installer.ps1 -Version ${{ steps.ver.outputs.version }} -Configuration Release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signing = @{}
+          if ('${{ vars.ARTIFACT_SIGNING_ENDPOINT }}' -ne '') {
+            $signing = @{
+              SigningMetadata = $env:SIGNING_METADATA
+              SignToolPath    = $env:SIGNTOOL_PATH
+              SigningDlibPath = $env:SIGNING_DLIB_PATH
+            }
+          } else {
+            Write-Host '::warning::This release is unsigned: the release environment has no ARTIFACT_SIGNING_ENDPOINT. See docs/code-signing.md.'
+          }
+          ./SnoopMCP.Installer/build-installer.ps1 -Version ${{ steps.ver.outputs.version }} -Configuration Release @signing
 
       - name: Rename MSI with version
         shell: pwsh

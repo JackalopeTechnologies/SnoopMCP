@@ -1,8 +1,19 @@
 param(
     [string]$Version = "1.1.0",
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    # Code signing (release builds). Give all three to sign SnoopMCP's own files and the MSI with
+    # Azure Artifact Signing; give none for an unsigned build. See docs/code-signing.md.
+    [string]$SigningMetadata = "",
+    [string]$SignToolPath = "",
+    [string]$SigningDlibPath = ""
 )
 $ErrorActionPreference = "Stop"
+
+$signingInputs = @($SigningMetadata, $SignToolPath, $SigningDlibPath | Where-Object { $_ })
+$sign = $signingInputs.Count -eq 3
+if ($signingInputs.Count -ne 0 -and -not $sign) {
+    throw "Signing needs -SigningMetadata, -SignToolPath and -SigningDlibPath together."
+}
 
 $here = $PSScriptRoot
 $root = (Resolve-Path (Join-Path $here "..")).Path
@@ -61,6 +72,15 @@ Get-ChildItem -Path $stage -Recurse -Filter "*.pdb" | Remove-Item -Force
 # Build the MSI.
 dotnet build $actionsProj -c $Configuration -p:Version=$Version -f net472 -m:2 -nodeReuse:false
 if ($LASTEXITCODE -ne 0) { throw "Upgrade migration actions build failed." }
+
+# Sign SnoopMCP's own files before WiX packs them, so the installed files carry the signature.
+# Windows Defender quarantined the unsigned injector launcher as a behaviour detection; an identified
+# publisher is the main thing Microsoft weighs for files that legitimately inject into processes.
+$signingArgs = @{ MetadataPath = $SigningMetadata; SignToolPath = $SignToolPath; DlibPath = $SigningDlibPath }
+if ($sign) {
+    $ownFiles = @(& (Join-Path $here 'Get-SigningTargets.ps1') -StageDirectory $stage) + $actionsDll
+    & (Join-Path $here 'Invoke-CodeSigning.ps1') -File $ownFiles @signingArgs
+}
 $msi = Join-Path $here "SnoopMCP.msi"
 wix build (Join-Path $here "Package.wxs") `
     -d "Version=$Version" `
@@ -73,8 +93,11 @@ wix build (Join-Path $here "Package.wxs") `
     -o "$msi"
 if ($LASTEXITCODE -ne 0) { throw "wix build failed." }
 if (-not (Test-Path $msi)) { throw "wix reported success but $msi was not produced." }
+if ($sign) {
+    & (Join-Path $here 'Invoke-CodeSigning.ps1') -File $msi @signingArgs
+}
 & (Join-Path $here 'Test-Package.ps1') -PackagePath $msi `
     -DtfAssemblyPath (Join-Path (Split-Path $actionsDll) 'WixToolset.Dtf.WindowsInstaller.dll') `
     -PublishDirectory $stage
 
-Write-Host "Built $msi (version $Version)."
+Write-Host "Built $msi (version $Version, $(if ($sign) { 'signed' } else { 'unsigned' }))."
