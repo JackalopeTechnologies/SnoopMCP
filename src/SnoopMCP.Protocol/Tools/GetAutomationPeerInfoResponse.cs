@@ -19,9 +19,15 @@ namespace SnoopMCP.Protocol.Tools;
 /// element. Without it, a caller had to cross-check a different tool in the other address space to
 /// learn whether an action was even available — see issue #77.
 /// </param>
+/// <param name="ToggleState">
+/// The on/off state (<c>On</c>, <c>Off</c> or <c>Indeterminate</c>) when the peer provides Toggle;
+/// otherwise null, and absent on the wire. Lets a caller read a check box or checkable menu item
+/// before deciding whether to toggle it.
+/// </param>
 public sealed record GetAutomationPeerInfoResponse(
     string AutomationId,
     string Name,
     string ClassName,
     string ControlType,
-    IReadOnlyList<string> Patterns);
+    IReadOnlyList<string> Patterns,
+    string? ToggleState = null);

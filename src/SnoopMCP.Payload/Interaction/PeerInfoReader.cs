@@ -45,7 +45,8 @@ public sealed class PeerInfoReader
             Name: peer.GetName() ?? string.Empty,
             ClassName: peer.GetClassName() ?? string.Empty,
             ControlType: peer.GetAutomationControlType().ToString(),
-            Patterns: ReadPatterns(peer));
+            Patterns: ReadPatterns(peer),
+            ToggleState: (peer.GetPattern(PatternInterface.Toggle) as IToggleProvider)?.ToggleState.ToString());
     }
 
     /// <summary>
