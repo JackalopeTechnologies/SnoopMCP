@@ -5,6 +5,7 @@
 
 namespace SnoopMCP.Host.Automation;
 
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using SnoopMCP.Protocol.Errors;
@@ -76,27 +77,35 @@ public sealed class UiaDriver : IUiaDriver
         {
             throw new SnoopMcpException(ErrorCode.InvalidArgument, "timeoutMs must be >= 0.");
         }
-        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMilliseconds(timeoutMs);
-        UiaElementInfo? hit = null;
-        while (hit is null)
+        return await UiaWaiter.WaitAsync(
+            token => FindAsync(pid, by, value, token),
+            () => IsProcessRunning(pid),
+            $"{by}='{value}'",
+            timeoutMs,
+            WaitPollMs,
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether a process with <paramref name="pid"/> still exists and has not exited.</summary>
+    private static bool IsProcessRunning(int pid)
+    {
+        bool running;
+        try
         {
-            IReadOnlyList<UiaElementInfo> hits = await FindAsync(pid, by, value, ct).ConfigureAwait(false);
-            if (hits.Count > 0)
-            {
-                hit = hits[0];
-            }
-            if (hit is null && DateTimeOffset.UtcNow >= deadline)
-            {
-                throw new SnoopMcpException(
-                    ErrorCode.TargetUnresponsive,
-                    $"No element matched {by}='{value}' within {timeoutMs}ms.");
-            }
-            if (hit is null)
-            {
-                await Task.Delay(WaitPollMs, ct).ConfigureAwait(false);
-            }
+            using Process process = Process.GetProcessById(pid);
+            running = !process.HasExited;
         }
-        return hit;
+        catch (ArgumentException)
+        {
+            // GetProcessById throws ArgumentException when no process has that id.
+            running = false;
+        }
+        catch (InvalidOperationException)
+        {
+            // The process exited between lookup and the HasExited read.
+            running = false;
+        }
+        return running;
     }
 
     /// <inheritdoc />
